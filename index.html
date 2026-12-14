@@ -1,0 +1,1072 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2D Aquarium - Fishing Adventure</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: linear-gradient(135deg, #061b32, #123e5a);
+    font-family: Arial, sans-serif;
+    color: white;
+}
+
+.game { width: min(95vw, 1000px); }
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    gap: 8px;
+}
+
+.header h2 { color: #ffe27a; margin: 5px 0; }
+.controls { color: #c9e8f5; font-size: 13px; }
+
+.stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+    border: 4px solid #a7e9ff;
+    border-radius: 15px;
+    background: #0876a8;
+    box-shadow: 0 15px 40px #0008;
+}
+
+canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.hud {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 7px;
+    pointer-events: none;
+}
+
+.hud div {
+    background: #06213bdc;
+    border: 1px solid #ffffff55;
+    border-radius: 20px;
+    padding: 7px 12px;
+    font-weight: bold;
+    font-size: 13px;
+}
+
+.hud span { color: #ffe27a; }
+
+.overlay {
+    position: absolute;
+    inset: 0;
+    background: #03172dcc;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 15px;
+}
+
+.panel {
+    width: min(90%, 520px);
+    padding: 25px;
+    text-align: center;
+    background: linear-gradient(145deg, #10466a, #061d38);
+    border: 2px solid #b3efff;
+    border-radius: 20px;
+}
+
+.panel h1 { color: #ffe27a; margin-top: 0; }
+.panel p { line-height: 1.6; color: #e1f6ff; }
+
+button {
+    background: linear-gradient(#ffe98b, #ffb82e);
+    border: none;
+    padding: 12px 30px;
+    border-radius: 30px;
+    font-size: 17px;
+    font-weight: bold;
+    cursor: pointer;
+    color: #12304a;
+}
+
+button:hover { filter: brightness(1.1); }
+.hidden { display: none; }
+
+.footer {
+    text-align: center;
+    color: #b9dce9;
+    margin-top: 10px;
+    font-size: 12px;
+}
+
+@media(max-width: 550px) {
+    .hud div { font-size: 10px; padding: 5px 8px; }
+    .controls { display: none; }
+}
+</style>
+</head>
+
+<body>
+<div class="game">
+
+    <div class="header">
+        <h2>🐠 Fishing Adventure</h2>
+        <div class="controls">
+            Move: ← → / A D | Catch: SPACE | Pause: P | Restart: R
+        </div>
+    </div>
+
+    <div class="stage">
+        <canvas id="gameCanvas" width="900" height="600"></canvas>
+
+        <div class="hud">
+            <div>⭐ Score: <span id="score">0</span></div>
+            <div>❤️ Lives: <span id="lives">3</span></div>
+            <div>🌊 Level: <span id="level">1</span></div>
+            <div>🐟 Progress: <span id="progress">0/5</span></div>
+            <div>⏱ Time: <span id="time">55</span></div>
+        </div>
+
+        <div class="overlay" id="overlay">
+            <div class="panel">
+                <h1 id="panelTitle">Fishing Adventure 🐠</h1>
+                <p id="panelText">
+                    Catch colorful fish, avoid dangerous sea creatures
+                    and complete all three levels!
+                </p>
+                <p>
+                    Use LEFT and RIGHT arrows to move.
+                    Press SPACE to control the fishing hook.
+                </p>
+                <button id="mainButton">Start Game</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        Computer Graphics Project | HTML + CSS + JavaScript + WebGL
+    </div>
+</div>
+
+<script>
+"use strict";
+
+// ==========================================
+// WEBGL SETUP
+// ==========================================
+
+const canvas = document.getElementById("gameCanvas");
+const gl = canvas.getContext("webgl");
+
+if (!gl) {
+    alert("Your browser does not support WebGL.");
+    throw new Error("WebGL is not supported.");
+}
+
+const vertexShaderSource = `
+attribute vec2 a_position;
+uniform vec2 u_resolution;
+
+void main() {
+    vec2 zeroToOne = a_position / u_resolution;
+    vec2 clip = zeroToOne * 2.0 - 1.0;
+
+    gl_Position = vec4(clip.x, clip.y, 0.0, 1.0);
+}
+`;
+
+const fragmentShaderSource = `
+precision mediump float;
+uniform vec4 u_color;
+
+void main() {
+    gl_FragColor = u_color;
+}
+`;
+
+function createShader(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(message);
+    }
+    return shader;
+}
+
+const program = gl.createProgram();
+
+gl.attachShader(program, createShader(gl.VERTEX_SHADER, vertexShaderSource));
+gl.attachShader(program, createShader(gl.FRAGMENT_SHADER, fragmentShaderSource));
+gl.linkProgram(program);
+
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program));
+}
+
+gl.useProgram(program);
+
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+
+const positionLocation = gl.getAttribLocation(program, "a_position");
+const resolutionLocation = gl.getUniformLocation(program, "u_resolution");
+const colorLocation = gl.getUniformLocation(program, "u_color");
+
+gl.enableVertexAttribArray(positionLocation);
+gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+
+gl.uniform2f(resolutionLocation, 900, 600);
+
+gl.enable(gl.BLEND);
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+// ==========================================
+// DRAWING FUNCTIONS
+// ==========================================
+
+function drawShape(vertices, color, mode = gl.TRIANGLES) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.DYNAMIC_DRAW);
+    gl.uniform4fv(colorLocation, color);
+    gl.drawArrays(mode, 0, vertices.length / 2);
+}
+
+function rectangle(x, y, w, h, color) {
+    drawShape([
+        x,y, x+w,y, x,y+h,
+        x,y+h, x+w,y, x+w,y+h
+    ], color);
+}
+
+function circle(x, y, rx, ry, color, segments = 24) {
+    const vertices = [];
+
+    for (let i = 0; i < segments; i++) {
+        const a = i * Math.PI * 2 / segments;
+        const b = (i + 1) * Math.PI * 2 / segments;
+
+        vertices.push(
+            x,y,
+            x + Math.cos(a)*rx, y + Math.sin(a)*ry,
+            x + Math.cos(b)*rx, y + Math.sin(b)*ry
+        );
+    }
+
+    drawShape(vertices, color);
+}
+
+function polygon(points, color) {
+    const vertices = [];
+
+    for (let i = 1; i < points.length - 1; i++) {
+        vertices.push(
+            ...points[0],
+            ...points[i],
+            ...points[i+1]
+        );
+    }
+
+    drawShape(vertices, color);
+}
+
+function drawLine(points, color, width = 2) {
+    const vertices = [];
+
+    for (let i = 0; i < points.length - 1; i++) {
+        const [x1,y1] = points[i];
+        const [x2,y2] = points[i+1];
+
+        const dx = x2-x1;
+        const dy = y2-y1;
+        const length = Math.hypot(dx,dy) || 1;
+
+        const ox = -dy / length * width / 2;
+        const oy = dx / length * width / 2;
+
+        vertices.push(
+            x1+ox,y1+oy,
+            x1-ox,y1-oy,
+            x2+ox,y2+oy,
+            x2+ox,y2+oy,
+            x1-ox,y1-oy,
+            x2-ox,y2-oy
+        );
+    }
+
+    drawShape(vertices,color);
+}
+
+const random = (min,max) => min + Math.random()*(max-min);
+const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
+
+// ==========================================
+// GAME VARIABLES
+// ==========================================
+
+let gameState = "start";
+let score = 0, lives = 3, level = 1;
+let caught = 0, target = 5, timeLeft = 55;
+let boatX = 450, boatY = 468;
+let hookLength = 50;
+let hookDown = false, hookUp = false;
+let caughtFishId = -1;
+let worldTime = 0, wave = 0, lastTime = 0;
+let keys = {};
+
+let fishes = [], crabs = [], mines = [];
+let bubbles = [], clouds = [], popups = [];
+
+let jellyfish = {x:250,y:270,direction:1};
+let octopus = {x:650,y:230,direction:-1,phase:0};
+
+const fishColors = [
+    [0.98,0.30,0.50,1],
+    [1.00,0.48,0.10,1],
+    [0.12,0.60,0.98,1],
+    [0.60,0.25,0.90,1],
+    [1.00,0.85,0.15,1]
+];
+
+const fishPoints = [10,15,20,35,75];
+
+// ==========================================
+// FISH CREATION
+// ==========================================
+
+function createFish(id,type,multiplier=1) {
+    const direction = Math.random() < 0.5 ? 1 : -1;
+
+    return {
+        id,
+        type,
+        x: direction === 1 ? -60 : 960,
+        y: random(140,410),
+        baseY: random(140,410),
+        speed: random(65,125)*direction*multiplier,
+        scale: random(0.8,1.15),
+        phase: random(0,6.28),
+        caught: false
+    };
+}
+
+function setupLevel(n) {
+    level = n;
+    caught = 0;
+    target = n === 1 ? 5 : n === 2 ? 10 : 2;
+    timeLeft = n === 1 ? 55 : n === 2 ? 52 : 50;
+
+    boatX = 450;
+    hookLength = 50;
+    hookDown = false;
+    hookUp = false;
+    caughtFishId = -1;
+
+    const multiplier = n === 1 ? 1 : n === 2 ? 1.25 : 1.45;
+
+    fishes = [];
+    let id = 0;
+
+    for (let type = 0; type < 5; type++) {
+        const count = type === 0 ? 4 : 3;
+
+        for (let i = 0; i < count; i++) {
+            fishes.push(createFish(id++,type,multiplier));
+        }
+    }
+
+    crabs = [
+        {x:150,y:95,direction:1,speed:90,phase:0},
+        {x:420,y:95,direction:-1,speed:110,phase:1},
+        {x:700,y:95,direction:1,speed:100,phase:2},
+        {x:820,y:95,direction:-1,speed:105,phase:3}
+    ];
+
+    mines = [
+        {x:220,y:190,direction:1,phase:0},
+        {x:540,y:340,direction:-1,phase:2}
+    ];
+
+    if (n >= 2) mines.push({x:760,y:230,direction:-1,phase:3});
+
+    octopus.x = 650;
+    jellyfish.x = 260;
+}
+
+// ==========================================
+// GAME SCREEN FUNCTIONS
+// ==========================================
+
+function showOverlay(title,message,buttonText) {
+    document.getElementById("panelTitle").textContent = title;
+    document.getElementById("panelText").textContent = message;
+    document.getElementById("mainButton").textContent = buttonText;
+    document.getElementById("overlay").classList.remove("hidden");
+}
+
+function hideOverlay() {
+    document.getElementById("overlay").classList.add("hidden");
+}
+
+function resetGame() {
+    score = 0;
+    lives = 3;
+    popups = [];
+    setupLevel(1);
+    gameState = "playing";
+    hideOverlay();
+}
+
+function loseLife(reason) {
+    lives--;
+    hookDown = false;
+    hookUp = false;
+    hookLength = 50;
+    caughtFishId = -1;
+
+    addPopup(boatX,350,"Danger!",[1,0.3,0.3,1]);
+
+    if (lives <= 0) {
+        lives = 0;
+        gameState = "over";
+        showOverlay("GAME OVER","Your final score is " + score,"Play Again");
+    }
+}
+
+function addPopup(x,y,text,color) {
+    popups.push({x,y,text,color,life:1.2});
+}
+
+// ==========================================
+// SCENERY
+// ==========================================
+
+function drawSky() {
+    rectangle(0,460,900,140,[0.25,0.60,0.92,1]);
+    circle(820,540,30,30,[1,0.90,0.30,1]);
+
+    for (const c of clouds) {
+        circle(c.x-20,c.y,20*c.scale,14*c.scale,[1,1,1,0.95]);
+        circle(c.x,c.y+3,26*c.scale,18*c.scale,[1,1,1,0.95]);
+        circle(c.x+22,c.y,18*c.scale,13*c.scale,[1,1,1,0.95]);
+    }
+}
+
+function drawWater() {
+    rectangle(0,85,900,375,[0.04,0.35,0.60,1]);
+    rectangle(0,85,900,375,[0.01,0.12,0.25,0.25]);
+
+    let points = [];
+
+    for (let x=0; x<=900; x+=10) {
+        points.push([x,460+Math.sin(x*0.035+wave)*4]);
+    }
+
+    drawLine(points,[0.8,0.96,1,1],3);
+
+    points = [];
+
+    for (let x=0; x<=900; x+=12) {
+        points.push([x,448+Math.cos(x*0.04-wave)*3]);
+    }
+
+    drawLine(points,[0.8,0.95,1,0.65],2);
+}
+
+function drawSand() {
+    polygon([
+        [0,0],[900,0],[900,85],[800,80],[700,84],
+        [600,79],[500,84],[400,80],[300,84],
+        [200,80],[100,84],[0,80]
+    ],[0.78,0.64,0.39,1]);
+
+    circle(100,85,35,17,[0.35,0.38,0.42,1]);
+    circle(130,83,20,10,[0.43,0.46,0.50,1]);
+    circle(800,85,40,18,[0.30,0.34,0.39,1]);
+    circle(770,84,20,10,[0.42,0.45,0.49,1]);
+}
+
+function drawPlant(x,y,height,phase,color) {
+    const points = [];
+
+    for (let i=0;i<=8;i++) {
+        const t = i/8;
+        points.push([x+Math.sin(phase+t*2)*12*t,y+height*t]);
+    }
+
+    drawLine(points,color,7);
+}
+
+function drawPlants() {
+    drawPlant(55,80,95,wave,[0.12,0.70,0.32,1]);
+    drawPlant(90,80,70,wave+1,[0.20,0.82,0.40,1]);
+    drawPlant(160,80,85,wave+2,[0.15,0.65,0.30,1]);
+    drawPlant(290,80,100,wave+1,[0.10,0.65,0.32,1]);
+    drawPlant(490,80,90,wave+2,[0.18,0.72,0.36,1]);
+    drawPlant(710,80,100,wave,[0.12,0.68,0.30,1]);
+    drawPlant(860,80,85,wave+1,[0.18,0.72,0.35,1]);
+}
+
+function drawBubbles() {
+    for (const b of bubbles) {
+        circle(b.x,b.y,b.radius,b.radius,[0.85,0.96,1,0.35]);
+        circle(b.x,b.y,b.radius,b.radius,[0.95,1,1,0.8],16);
+    }
+}
+
+// ==========================================
+// FISH - CORRECTED DIRECTION
+// ==========================================
+
+function drawFish(f) {
+    const direction = f.speed >= 0 ? 1 : -1;
+    const x = f.x;
+    const y = f.y;
+    const s = f.scale;
+    const flap = Math.sin(f.phase)*6*s;
+
+    // Tail
+    polygon([
+        [x-direction*20*s,y],
+        [x-direction*36*s,y-12*s-flap],
+        [x-direction*36*s,y+12*s-flap]
+    ],fishColors[f.type]);
+
+    // Body
+    circle(x,y,23*s,13*s,fishColors[f.type]);
+
+    // Top fin - moved upward
+    polygon([
+        [x-7*s,y+8*s],
+        [x+5*s,y+8*s],
+        [x-2*s,y+17*s]
+    ],fishColors[f.type]);
+
+    // Eye
+    circle(
+        x+direction*13*s,
+        y+3*s,
+        4*s,4*s,
+        [1,1,1,1]
+    );
+
+    circle(
+        x+direction*14*s,
+        y+3*s,
+        2*s,2*s,
+        [0.02,0.02,0.04,1]
+    );
+
+    if (f.type === 4) {
+        circle(x,y,27*s,17*s,[1,0.9,0.2,0.25]);
+    }
+}
+
+// ==========================================
+// CRAB - CORRECTED DIRECTION
+// ==========================================
+
+function drawCrab(c) {
+    // Body
+    circle(c.x,c.y,18,12,[0.95,0.22,0.16,1]);
+
+    // Eyes on top
+    circle(c.x-6,c.y+4,3,3,[1,1,1,1]);
+    circle(c.x+6,c.y+4,3,3,[1,1,1,1]);
+    circle(c.x-6,c.y+4,1.5,1.5,[0,0,0,1]);
+    circle(c.x+6,c.y+4,1.5,1.5,[0,0,0,1]);
+
+    // Legs and claws pointing downward
+    drawLine(
+        [[c.x-10,c.y-8],[c.x-18,c.y-18],[c.x-25,c.y-12]],
+        [0.8,0.15,0.12,1],4
+    );
+
+    drawLine(
+        [[c.x+10,c.y-8],[c.x+18,c.y-18],[c.x+25,c.y-12]],
+        [0.8,0.15,0.12,1],4
+    );
+
+    drawLine(
+        [[c.x-8,c.y],[c.x-18,c.y-15],[c.x-24,c.y-18]],
+        [0.8,0.15,0.12,1],3
+    );
+
+    drawLine(
+        [[c.x+8,c.y],[c.x+18,c.y-15],[c.x+24,c.y-18]],
+        [0.8,0.15,0.12,1],3
+    );
+}
+
+// ==========================================
+// JELLYFISH - CORRECTED DIRECTION
+// ==========================================
+
+function drawJellyfish() {
+    // Jellyfish head
+    circle(jellyfish.x,jellyfish.y,19,18,[0.85,0.35,0.94,1]);
+
+    // Tentacles pointing downward
+    for (let i=-1;i<=1;i++) {
+        drawLine([
+            [jellyfish.x+i*8,jellyfish.y-10],
+            [jellyfish.x+i*8+Math.sin(wave)*4,jellyfish.y-25],
+            [jellyfish.x+i*8,jellyfish.y-35]
+        ],[0.85,0.35,0.94,1],3);
+    }
+}
+
+// ==========================================
+// OCTOPUS - CORRECTED DIRECTION
+// ==========================================
+
+function drawOctopus() {
+    // Tentacles pointing downward
+    for (let i=-2;i<=2;i++) {
+        drawLine([
+            [octopus.x+i*7,octopus.y-10],
+            [octopus.x+i*12,octopus.y-27],
+            [octopus.x+i*15+Math.sin(octopus.phase+i)*8,octopus.y-40]
+        ],[0.76,0.25,0.68,1],5);
+    }
+
+    // Head
+    circle(octopus.x,octopus.y,23,19,[0.85,0.30,0.75,1]);
+
+    // Eyes on the upper side
+    circle(octopus.x-7,octopus.y+2,4,4,[1,1,1,1]);
+    circle(octopus.x+7,octopus.y+2,4,4,[1,1,1,1]);
+    circle(octopus.x-7,octopus.y+2,2,2,[0,0,0,1]);
+    circle(octopus.x+7,octopus.y+2,2,2,[0,0,0,1]);
+}
+
+// ==========================================
+// MINES
+// ==========================================
+
+function drawMine(m) {
+    for (let i=0;i<8;i++) {
+        const a=i*Math.PI/4;
+        drawLine(
+            [[m.x,m.y],[m.x+18*Math.cos(a),m.y+18*Math.sin(a)]],
+            [0.25,0.28,0.32,1],4
+        );
+    }
+
+    circle(m.x,m.y,13,13,[0.22,0.24,0.28,1]);
+    circle(m.x,m.y,5,5,[1,0.22,0.22,1]);
+}
+
+// ==========================================
+// BOAT AND FISHERMAN
+// ==========================================
+
+function hookX() { return boatX+52; }
+function hookY() { return boatY+52-hookLength; }
+
+function drawBoat() {
+    polygon([
+        [boatX-62,boatY+16],
+        [boatX+62,boatY+16],
+        [boatX+44,boatY-10],
+        [boatX-44,boatY-10]
+    ],[0.55,0.28,0.09,1]);
+
+    rectangle(boatX-55,boatY+7,110,4,[0.96,0.77,0.22,1]);
+    rectangle(boatX-10,boatY+13,20,27,[0.90,0.22,0.18,1]);
+    circle(boatX,boatY+49,9,9,[1,0.79,0.63,1]);
+
+    polygon([
+        [boatX-12,boatY+54],
+        [boatX+14,boatY+54],
+        [boatX,boatY+67]
+    ],[1,0.84,0.15,1]);
+
+    drawLine(
+        [[boatX+7,boatY+34],[boatX+24,boatY+36]],
+        [1,0.79,0.63,1],3
+    );
+
+    drawLine(
+        [[boatX+20,boatY+16],[boatX+52,boatY+52]],
+        [0.22,0.12,0.05,1],4
+    );
+
+    drawLine(
+        [[hookX(),boatY+52],[hookX(),hookY()]],
+        [0.95,0.98,1,1],2
+    );
+
+    drawLine([
+        [hookX(),hookY()],
+        [hookX(),hookY()-8],
+        [hookX()-7,hookY()-8],
+        [hookX()-7,hookY()-3]
+    ],[0.95,0.98,1,1],2);
+}
+
+// ==========================================
+// RENDER SCENE
+// ==========================================
+
+function render() {
+    gl.viewport(0,0,canvas.width,canvas.height);
+    gl.clearColor(0.04,0.35,0.55,1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    drawSky();
+    drawWater();
+    drawSand();
+    drawPlants();
+    drawBubbles();
+
+    for (const f of fishes) drawFish(f);
+    for (const c of crabs) drawCrab(c);
+
+    drawJellyfish();
+    drawOctopus();
+
+    for (const m of mines) drawMine(m);
+
+    drawBoat();
+}
+
+// ==========================================
+// GAME UPDATE
+// ==========================================
+
+function update(dt) {
+    worldTime += dt;
+    wave += dt*3;
+
+    for (const c of clouds) {
+        c.x += c.speed*dt;
+        if (c.x > 1000) c.x = -80;
+    }
+
+    for (const b of bubbles) {
+        b.y -= b.speed*dt;
+
+        if (b.y < 95) {
+            b.y = 450;
+            b.x = random(30,870);
+        }
+    }
+
+    for (const p of popups) {
+        p.y -= 35*dt;
+        p.life -= dt;
+    }
+
+    popups = popups.filter(p => p.life > 0);
+
+    if (gameState !== "playing") return;
+
+    timeLeft -= dt;
+
+    if (timeLeft <= 0) {
+        timeLeft = 0;
+        gameState = "over";
+        showOverlay("TIME IS UP!","Final score: " + score,"Play Again");
+        return;
+    }
+
+    let direction = 0;
+    if (keys.left) direction--;
+    if (keys.right) direction++;
+
+    boatX += direction*230*dt;
+    boatX = clamp(boatX,85,805);
+    boatY = 468 + Math.sin(wave)*3;
+
+    for (const f of fishes) {
+        f.phase += dt*10;
+
+        if (f.caught) {
+            f.x = hookX();
+            f.y = hookY()-12;
+            continue;
+        }
+
+        f.x += f.speed*dt;
+        f.y = f.baseY + Math.sin(worldTime*2+f.id)*13;
+
+        if (f.speed > 0 && f.x > 960) {
+            Object.assign(f,createFish(f.id,f.type,1));
+            f.x = -60;
+        }
+
+        if (f.speed < 0 && f.x < -60) {
+            Object.assign(f,createFish(f.id,f.type,1));
+            f.x = 960;
+        }
+    }
+
+    for (const c of crabs) {
+        c.x += c.speed*c.direction*dt;
+        c.phase += dt*8;
+        if (c.x > 840) c.direction = -1;
+        if (c.x < 60) c.direction = 1;
+    }
+
+    jellyfish.x += 75*jellyfish.direction*dt;
+    jellyfish.y = 270 + Math.sin(worldTime*2)*25;
+    if (jellyfish.x > 810) jellyfish.direction = -1;
+    if (jellyfish.x < 90) jellyfish.direction = 1;
+
+    octopus.x += 90*octopus.direction*dt;
+    octopus.y = 230 + Math.sin(worldTime*2)*20;
+    octopus.phase += dt*7;
+    if (octopus.x > 820) octopus.direction = -1;
+    if (octopus.x < 80) octopus.direction = 1;
+
+    for (const m of mines) {
+        m.x += 60*m.direction*dt;
+        m.y += Math.sin(worldTime+m.phase)*dt*8;
+        if (m.x > 830) m.direction = -1;
+        if (m.x < 70) m.direction = 1;
+    }
+
+    if (hookDown) {
+        hookLength += 300*dt;
+
+        if (hookLength >= 355) {
+            hookLength = 355;
+            hookDown = false;
+            hookUp = true;
+        }
+
+        const hx = hookX();
+        const hy = hookY();
+
+        for (const c of crabs) {
+            if (Math.hypot(hx-c.x,hy-c.y) < 24) {
+                loseLife("Crab");
+                return;
+            }
+        }
+
+        if (Math.hypot(hx-jellyfish.x,hy-jellyfish.y) < 25) {
+            loseLife("Jellyfish");
+            return;
+        }
+
+        if (Math.hypot(hx-octopus.x,hy-octopus.y) < 28) {
+            loseLife("Octopus");
+            return;
+        }
+
+        for (const m of mines) {
+            if (Math.hypot(hx-m.x,hy-m.y) < 22) {
+                loseLife("Mine");
+                return;
+            }
+        }
+
+        if (caughtFishId === -1) {
+            for (const f of fishes) {
+                if (f.caught) continue;
+
+                if (Math.hypot(hx-f.x,hy-f.y) < 22*f.scale+7) {
+                    f.caught = true;
+                    caughtFishId = f.id;
+                    hookDown = false;
+                    hookUp = true;
+                    break;
+                }
+            }
+        }
+    }
+    else if (hookUp) {
+        hookLength -= 300*dt;
+
+        if (hookLength <= 50) {
+            hookLength = 50;
+            hookUp = false;
+
+            if (caughtFishId !== -1) {
+                const fish = fishes.find(f => f.id === caughtFishId);
+
+                if (fish) {
+                    score += fishPoints[fish.type];
+
+                    if (level !== 3 || fish.type === 4) caught++;
+
+                    addPopup(boatX,390,"+"+fishPoints[fish.type],[1,0.9,0.2,1]);
+
+                    const id = fish.id;
+                    const type = fish.type;
+                    Object.assign(fish,createFish(id,type,1));
+                }
+
+                caughtFishId = -1;
+
+                if (caught >= target) {
+                    if (level < 3) {
+                        setupLevel(level+1);
+                        addPopup(450,320,"LEVEL UP!",[0.3,1,0.5,1]);
+                    } else {
+                        gameState = "victory";
+                        showOverlay("YOU WON! 🏆","Congratulations! Final score: "+score,"Play Again");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==========================================
+// POPUPS
+// ==========================================
+
+function drawPopups() {
+    for (const p of popups) {
+        rectangle(p.x-15,p.y-5,Math.max(50,p.text.length*9),23,[0.02,0.08,0.15,0.7]);
+        circle(p.x-5,p.y+6,4,4,p.color);
+    }
+}
+
+// ==========================================
+// HUD
+// ==========================================
+
+function updateHUD() {
+    document.getElementById("score").textContent = score;
+    document.getElementById("lives").textContent = lives;
+    document.getElementById("level").textContent = level;
+    document.getElementById("progress").textContent = caught+"/"+target;
+    document.getElementById("time").textContent = Math.ceil(timeLeft);
+}
+
+// ==========================================
+// INPUT
+// ==========================================
+
+window.addEventListener("keydown",function(e) {
+    const key = e.key.toLowerCase();
+
+    if (key === " " || key === "arrowleft" || key === "arrowright" || key === "arrowdown") {
+        e.preventDefault();
+    }
+
+    if (key === "arrowleft" || key === "a") keys.left = true;
+    if (key === "arrowright" || key === "d") keys.right = true;
+
+    if (
+        (key === " " || key === "arrowdown" || key === "s") &&
+        gameState === "playing" &&
+        !hookDown && !hookUp && caughtFishId === -1
+    ) {
+        hookDown = true;
+    }
+
+    if (key === "p") {
+        if (gameState === "playing") {
+            gameState = "paused";
+            showOverlay("PAUSED","Game paused. Press P or Resume to continue.","Resume");
+        } else if (gameState === "paused") {
+            gameState = "playing";
+            hideOverlay();
+        }
+    }
+
+    if (key === "r") resetGame();
+
+    if (key === "enter" && gameState === "start") resetGame();
+});
+
+window.addEventListener("keyup",function(e) {
+    const key = e.key.toLowerCase();
+    if (key === "arrowleft" || key === "a") keys.left = false;
+    if (key === "arrowright" || key === "d") keys.right = false;
+});
+
+window.addEventListener("blur",function() {
+    keys = {};
+});
+
+// ==========================================
+// START BUTTON
+// ==========================================
+
+document.getElementById("mainButton").addEventListener("click",function() {
+    if (
+        gameState === "start" ||
+        gameState === "over" ||
+        gameState === "victory"
+    ) {
+        resetGame();
+    } else if (gameState === "paused") {
+        gameState = "playing";
+        hideOverlay();
+    }
+});
+
+// ==========================================
+// INITIALIZE GAME
+// ==========================================
+
+function initialize() {
+    clouds = [
+        {x:90,y:535,scale:0.9,speed:12},
+        {x:290,y:560,scale:1.1,speed:10},
+        {x:520,y:530,scale:0.95,speed:14},
+        {x:730,y:555,scale:1.05,speed:11}
+    ];
+
+    bubbles = [];
+
+    for (let i=0;i<28;i++) {
+        bubbles.push({
+            x:random(30,870),
+            y:random(100,450),
+            radius:random(3,7),
+            speed:random(25,65)
+        });
+    }
+
+    setupLevel(1);
+}
+
+function gameLoop(timestamp) {
+    const dt = lastTime
+        ? Math.min((timestamp-lastTime)/1000,0.05)
+        : 0.016;
+
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+    drawPopups();
+    updateHUD();
+
+    requestAnimationFrame(gameLoop);
+}
+
+initialize();
+requestAnimationFrame(gameLoop);
+
+</script>
+</body>
+</html>
